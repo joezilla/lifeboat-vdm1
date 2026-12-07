@@ -1,41 +1,27 @@
-; USER AREA for CP/M2 on Altair.
-; Version 5.0 of July 23, 1981.
+; USER AREA for CP/M2 on Altair - with VDM-1 console.
+; Based on Lifeboat USER.ASM Version 5.0 of July 23, 1981.
+; Copyright (C) 1981 Lifeboat Associates (original).
 
-; Copyright (C) 1981 Lifeboat Associates
+; Console output goes to the 88-2SIO serial port AND to a
+; Processor Technology VDM-1 (64x16 memory-mapped display).
+; Console input stays on the serial port.
 
-; This USER AREA is identical to that produced by
-; CONFIG.COM Ver 5.x using configurations 0 thru 8
-; except for port values and initialization strings.
+; VDM-1 features: printable chars, CR, LF, BS, TAB (8),
+; software scroll, ^Z (1AH) clears screen, block cursor
+; (bit 7 = inverse video on the cursor cell).
 
-; It may be used as is or as a prototype for
-; your own drivers.  Two pages (512 bytes) are
-; available for your custom I/O routines.
+; To make room in the 512-byte USER AREA, the ETX/ACK and
+; XON/XOFF printer handshaking of the original was removed.
+; LPT: now goes straight to the PTR driver (with nulls).
+; The HSTYPE byte is kept in the data area but ignored.
 
-; The USER AREA contains a standard CONSOLE driver
-; and PRINTER driver with a choice of handshaking type.
-; Handshaking may be ETX/ACK, XON/XOFF or NONE.
-; Printer may send 0-256 nulls after carriage return.
-; The PUNCH and READER routines go to the console.
-
-; The specific console ports and initialization strings
-; will depend on the terminal number selected.
-; Terminals 0 thru 7 are for specific I/O boards.
-
-; CONFIG terminal #8 will configure for non standard
-; console ports when the values for equates "1" thru "8"
-; are placed in the data table at 130H together with
-; initialization string if needed at "S" and length at "L".
-
-; Type "CONFIG P<cr>" and answer console questions to
-; install printer equates "9" thru "J" and init string "S".
-
+; Source assembles with CP/M ASM.COM and with z80asm -8.
 
 ; Change MSIZE to the desired CP/M memory size in K.
-MSIZE	EQU	24		; Distribution size
-
+MSIZE	EQU	48		; This system
 
 ; These equates are automatically changed by MSIZE.
-BIOS	EQU (MSIZE*1024)-900H	; Memory location of BIOS
+BIOS	EQU	(MSIZE*1024)-900H ; Memory location of BIOS
 USER	EQU	BIOS+500H	; and of this USER AREA
 OFFSET	EQU	2580H-USER	; To overlay SYSGEN image
 
@@ -44,18 +30,21 @@ IOBYT	EQU	3		; Storage location
 CR	EQU	0DH		; Carriage return.
 LF	EQU	0AH		; Line feed.
 BS	EQU	08H		; Back space.
+TAB	EQU	09H		; Horizontal tab.
+CLS	EQU	1AH		; ^Z clears the VDM screen.
+
+; VDM-1 equates. VDMPG is the high byte of the 1K
+; framebuffer (CCH = CC00H). VDMPRT is the VDM-1 display
+; control port (scroll offset); set to match its DIP
+; switches (C8H here, FEH on a Sol-20 style setup).
+VDMPG	EQU	0CCH		; Framebuffer page
+VDMBAS	EQU	VDMPG*256	; Framebuffer start
+VDMEPG	EQU	VDMPG+4		; Page just past framebuffer
+VDMPRT	EQU	0C8H		; Display control port
+VCOLS	EQU	64		; Characters per line
 
 ; Hardware equates for Altair 88-2SIO using
 ; active HIGH hardware as used in CONFIG.COM Terminal #0.
-
-; Change to the appropriate values for your I/O hardware.
-; See the instructions accompanying your I/O board for
-; the correct ports, flags and initialization code.
-
-; Set hardware sense flags xxxFLG as follows:
-;	Active HIGH bits to 1, active LOW to 0.
-;	Usually xxxFLG = xxxMSK if active HIGH.
-;	or	xxxFLG = 0	if active LOW.
 
 ; Hardware equates for console input (TTY).
 TISPT	EQU	16		; "1" TTY input status port
@@ -75,31 +64,14 @@ PBEMSK	EQU	2		; "A" Tx buffer empty mask
 PBEFLG	EQU	2		; "B" Hardware active HIGH
 PDOPT	EQU	19		; "C" PTR data output port
 
-; Hardware equates for printer handshaking (PTR input).
-; Usually same ports as printer output with different MSK.
+; Hardware equates for PTR input (CRT: console input).
 PISPT	EQU	18		; "D" PTR input status port
 PDAMSK	EQU	1		; "E" Data available mask
 PDAFLG	EQU	1		; "F" Hardware active HIGH
 PDIPT	EQU	19		; "G" PTR input data port
 
-; Handshaking equates.
-ETX	EQU	'C'-40H		;    Send ETX after a buffer
-ACK	EQU	'F'-40H		;    and wait for printers ACK
-BUFLEN	EQU	127		;    Buffer length for ETX/ACK
-XOFF	EQU	'S'-40H		;    Printer says stop
-XON	EQU	'Q'-40H		;    Printer ready for data
-
-; HAND is type of handshaking which can be 0FFH for NONE,
-; 6 (ACK) for ETX/ACK or 11H (XON) for XON/XOFF.
-HAND	EQU	0FFH		; "H" Type of handshaking
-
-; DEFIOB is initial IOBYT if used.
-; 80H sets printer to LPT: device, 0 sets to TTY:.
-; Use STAT.COM can modify IOBYT in running CP/M.
+HAND	EQU	0FFH		; "H" Handshaking (ignored)
 DEFIOB	EQU	0		; "I" Default IOBYT
-
-; NULLS is number of nulls sent after carriage return
-; to allow printer time to return to left margin.
 NULLS	EQU	0		; "J" Printer nulls
 
 
@@ -112,7 +84,7 @@ CONST	JMP	UCONST		; Console status
 CONIN	JMP	UCONIN		; Console input
 CONOUT	JMP	UCONOUT		; Console output
 LIST	JMP	ULIST		; Printer output
-PUNCH	JMP	UCONOUT		; Punch output to console
+PUNCH	JMP	TTYOUT		; Punch output to serial
 READER	JMP	UCONIN		; Reader input to console
 LISTST	JMP	ULISTST		; Printer status
 
@@ -126,252 +98,262 @@ NULLOC:	DB	NULLS		; "J" Printer nulls
 ; These routines use IOBYT to select CP/M CONSOLE and LIST.
 
 UCONST:
-	; Select CP/M CONSOLE status routine.
 	LDA	IOBYT
-	CALL	DEVSEL		; Select device from table.
+	CALL	DEVSEL
 	DW	TTYIST		; TTY:
 	DW	PTRIST		; CRT:
 	DW	TTYIST		; BAT:
 	DW	TTYIST		; UC1:
 
 UCONIN:
-	; Select CP/M CONSOLE input routine.
 	LDA	IOBYT
-	CALL	DEVSEL		; Select device from table
-	DW	TTYIN		; TTY: is normal console.
-	DW	PTRIN		; CRT: uses printer driver.
+	CALL	DEVSEL
+	DW	TTYIN		; TTY:
+	DW	PTRIN		; CRT:
 	DW	TTYIN		; BAT:
 	DW	TTYIN		; UC1:
 
 UCONOUT:
-	; Select CP/M CONSOLE output routine.
 	LDA	IOBYT
-	CALL	DEVSEL		; Select device from table
-	DW	TTYOUT		; TTY:
+	CALL	DEVSEL
+	DW	VIDOUT		; TTY: serial + VDM-1
 	DW	PTROUT		; CRT:
-	DW	TTYOUT		; BAT:
-	DW	TTYOUT		; UC1:
+	DW	VIDOUT		; BAT:
+	DW	VIDOUT		; UC1:
 
 ULIST:
-	; Select CP/M LIST output routine.
 	LDA	IOBYT
 	RLC			; Rotate LIST selection
 	RLC			; bits to 0,1
-	CALL	DEVSEL		; Select device from table.
-	DW	TTYOUT		; TTY: goes to console.
-	DW	PTROUT		; CRT: uses printer driver.
-	DW	LPTOUT		; LPT: uses handshaking.
+	CALL	DEVSEL
+	DW	TTYOUT		; TTY: serial only
+	DW	PTROUT		; CRT:
+	DW	NULLOUT		; LPT: PTR with nulls
 	DW	TTYOUT		; UL1:
 
 ULISTST:
-	; Select CP/M LIST status routine.
 	LDA	IOBYT
-	RLC			; Rotate LIST selection
-	RLC			; bits to 0,1
-	CALL	DEVSEL		; Select device from table.
+	RLC
+	RLC
+	CALL	DEVSEL
 	DW	TTYOST		; TTY:
 	DW	PTROST		; CRT:
-	DW	LPTST		; LPT:
+	DW	PTROST		; LPT:
 	DW	TTYOST		; UL1:
 
 DEVSEL:
 	; Select routine from table of caller.
 	ANI	3		; Mask IOBYT and
 	RLC			; mult times 2.
-	MOV	E,A		; Put index into
-	MVI	D,0		; DE register.
+	MOV	E,A
+	MVI	D,0
 	POP	H		; Get addr of table
 	DAD	D		; and add index.
-	MOV	E,M		; Get addr of routine
-	INX	H		; into
-	MOV	D,M		; DE first,
-	XCHG			; then put into HL
+	MOV	E,M
+	INX	H
+	MOV	D,M
+	XCHG
 	PCHL			; and transfer control.
 
 ; Console Physical Drivers
 
 TTYIST:
-	; Console input status routine.
-	; Return 0FFH if char ready, 0 if not.
 	XRA	A
 	IN	TISPT		; "1" Read status port
-	CMA			; Adjust sense
-	ANI	TDAMSK		; "2" Mask status bits
-	XRI	TDAFLG		; "3" Hardware sense
+	CMA
+	ANI	TDAMSK		; "2"
+	XRI	TDAFLG		; "3"
 	RZ			; No key was pressed
 	MVI	A,0FFH		; Char is ready
 	RET
 
 TTYIN:
-	; Console input char to register A.
-	CALL	TTYIST		; Is char ready?
-	JZ	TTYIN		; Not yet
+	CALL	TTYIST
+	JZ	TTYIN
 	XRA	A
 	IN	TDIPT		; "4" Read data port
 	ANI	7FH		; Strip parity
 	RET
 
 TTYOST:
-	; Console output status routine.
-	; Ret 0FFH if ready for output, 0 if not.
 	XRA	A
 	IN	TOSPT		; "5" Read status port
-	CMA			; Adjust sense
-	ANI	TBEMSK		; "6" Mask status bits
-	XRI	TBEFLG		; "7" Hardware sense
+	CMA
+	ANI	TBEMSK		; "6"
+	XRI	TBEFLG		; "7"
 	RZ			; Not ready
 	MVI	A,0FFH		; Ready for output
 	RET
 
 TTYOUT:
-	; Console output char from register C.
-	CALL	TTYOST		; Ready to output?
-	JZ	TTYOUT		; Wait until not busy
-	MOV	A,C		; Char into accumulator
+	; Serial output char from register C.
+	CALL	TTYOST
+	JZ	TTYOUT
+	MOV	A,C
 	OUT	TDOPT		; "8" Output char
 	RET
 
 ; Printer Physical Drivers
 
 PTROST:
-	; Printer output status routine.
-	; Return 0FFH if ready to print, 0 if busy.
 	XRA	A
 	IN	POSPT		; "9" Read status port
-	CMA			; Adjust sense
-	ANI	PBEMSK		; "A" Mask status bits
-	XRI	PBEFLG		; "B" Hardware sense
+	CMA
+	ANI	PBEMSK		; "A"
+	XRI	PBEFLG		; "B"
 	RZ			; Printer busy
 	MVI	A,0FFH		; Ready to print
 	RET
 
 PTROUT:
-	; Printer output char from register C.
-	CALL	PTROST		; Ready to print?
-	JZ	PTROUT		; Wait until not busy
-	MOV	A,C		; Char into accumulator
+	CALL	PTROST
+	JZ	PTROUT
+	MOV	A,C
 	OUT	PDOPT		; "C" Output char
 	RET
 
 PTRIST:
-	; Printer input (ack) status.
-	; Return 0FFH if ready, 0 if busy.
 	XRA	A
 	IN	PISPT		; "D" Read status port
-	CMA			; Adjust sense
-	ANI	PDAMSK		; "E" Mask status bits
-	XRI	PDAFLG		; "F" Hardware sense
+	CMA
+	ANI	PDAMSK		; "E"
+	XRI	PDAFLG		; "F"
 	RZ			; No char avail
-	MVI	A,0FFH		; Ready to get ack
+	MVI	A,0FFH
 	RET
 
 PTRIN:
-	; Printer input ack char to register A.
-	CALL	PTRIST		; Is char ready?
-	JZ	PTRIN		; Not yet
+	CALL	PTRIST
+	JZ	PTRIN
 	XRA	A
 	IN	PDIPT		; "G" Read data port
 	ANI	7FH		; Strip parity
 	RET
 
 NULLOUT:
-	; Null handler for printer output.
+	; Printer output with nulls after CR.
 	CALL	PTROUT		; Print the char.
 	CPI	CR		; Was it a CR?
-	RNZ			; Finished if not.
-	LDA	NULLOC		; Get nr of nulls to send
-	MOV	B,A		; into B reg to count.
-	ORA	A		; We are finished
-	RZ			; if NULLS = 0.
-	MVI	C,0		; This is a null.
+	RNZ
+	LDA	NULLOC		; Number of nulls
+	MOV	B,A
+	ORA	A
+	RZ			; None
+	MVI	C,0
 NLOOP:
 	CALL	PTROUT		; Print a null,
-	DCR	B		; decrement count
-	JNZ	NLOOP		; and loop until 0.
+	DCR	B
+	JNZ	NLOOP
 	MVI	C,CR		; Restore CR to C.
 	RET
 
-; LPT logical printer driver does handshaking
-; and calls PTR physical drivers. Reg C preserved.
+; VDM-1 Console Driver
+; VIDOUT: char in C to serial, then to the VDM-1.
+; VIDEO:  char in C to the VDM-1 only.
+; Both preserve BC, DE, HL; A is destroyed.
+; The cursor is kept as a framebuffer pointer (VPTR):
+; column = low 6 bits, row start = pointer AND FFC0H.
 
-LPTST:
-	; LPT logical status routine.
-	; Return 0FFH if ready, 0 if busy.
-	CALL	PTROST		; Is hardware busy?
-	RZ			; Yes
-	LDA	HSTYPE		; Should be 0FFH, ACK or XON
-	MOV	B,A		; Save type.
-	CPI	ACK		; ETX/ACK?
-	JZ	PROTO		; Yes, on to handler
-	CPI	XON		; XON/XOFF?
-	MVI	A,0FFH		; No handshaking in use
-	RNZ			; and hardware is ready.
-PROTO:
-	; Mark ready if ACK rvcd when ETX/ACK in use
-	; or respond to XON/XOFF.
-	CALL	PTRIST		; Is hs char ready?
-	CNZ	PTRIN		; Yes, get it.
-	CMP	B		; Proper go ahead char?
-	JZ	READY		; Yes, must be ACK or XON.
-	CPI	XOFF		; XOFF rcvd?
-	JNZ	NLEGAL		; No, ignore char.
-	INR	B		; Make XON
-	INR	B		; into XOFF to make sure
-	CMP	B		; XON/OFF in use.
-	JZ	BUSY		; XOFF properly rcvd.
-NLEGAL:
-	LDA	LPTFLG		; Not legal hs char so
-	ORA	A		; return with prev status.
+VIDOUT:
+	CALL	TTYOUT		; Serial first
+VIDEO:
+	PUSH	H
+	PUSH	D
+	PUSH	B
+	LHLD	VPTR		; HL = cursor cell
+	MOV	A,M		; Remove cursor
+	ANI	7FH
+	MOV	M,A
+	MOV	A,C
+	ANI	7FH		; Strip parity
+	CPI	CR
+	JZ	VCR
+	CPI	LF
+	JZ	VLF
+	CPI	BS
+	JZ	VBS
+	CPI	TAB
+	JZ	VTAB
+	CPI	CLS
+	JZ	VCLS
+	CPI	' '
+	JC	VDONE		; Ignore other controls
+	MOV	M,A		; Store printable char
+VADV:
+	INX	H		; Advance cursor
+	MOV	A,L
+	ANI	VCOLS-1
+	JNZ	VDONE		; Still on same line
+	JMP	VCHK		; Wrapped: check bottom
+
+VTAB:
+	MOV	A,L		; Move to column 8n+7
+	ORI	7
+	MOV	L,A
+	JMP	VADV		; and advance one
+
+VCR:
+	MOV	A,L		; Column 0
+	ANI	0FFH-(VCOLS-1)
+	MOV	L,A
+	JMP	VDONE
+
+VBS:
+	MOV	A,L
+	ANI	VCOLS-1
+	JZ	VDONE		; Already at column 0
+	DCX	H
+	JMP	VDONE
+
+VLF:
+	LXI	D,VCOLS		; Down one line
+	DAD	D
+VCHK:
+	MOV	A,H		; Past the bottom?
+	CPI	VDMEPG
+	JC	VDONE		; No
+	PUSH	H		; Save new cursor
+	LXI	H,VDMBAS+VCOLS	; Scroll rows 1-15 up
+	LXI	D,VDMBAS
+VSCL:
+	MOV	A,M
+	STAX	D
+	INX	H
+	INX	D
+	MOV	A,H
+	CPI	VDMEPG
+	JNZ	VSCL
+	XCHG			; HL = start of last row
+	CALL	VFILL		; Blank it
+	POP	H
+	LXI	D,0FFFFH-VCOLS+1 ; Cursor back up one line
+	DAD	D
+	JMP	VDONE
+
+VCLS:
+	LXI	H,VDMBAS	; Blank whole screen
+	CALL	VFILL
+	LXI	H,VDMBAS	; Home cursor
+VDONE:
+	MOV	A,M		; Show cursor
+	ORI	80H
+	MOV	M,A
+	SHLD	VPTR
+	POP	B
+	POP	D
+	POP	H
 	RET
-READY:
-	MVI	A,0FFH		; Mark ready
-	STA	LPTFLG		; at software flag
-	ORA	A		; and return NZ.
+
+VFILL:
+	; Fill with spaces from HL to end of screen.
+	MVI	M,' '
+	INX	H
+	MOV	A,H
+	CPI	VDMEPG
+	JNZ	VFILL
 	RET
 
-LPTOUT:
-	; LPT output routine from register C.
-	CALL	LPTST		; Get status
-	JZ	LPTOUT		; Wait until ready
-	CALL	NULLOUT		; Then print char
-	LDA	HSTYPE		; Load protocol type
-	CPI	ACK		; Using ETX/ACK?
-	RNZ			; No, exit.
-	; Process ETX/ACK protocol here.
-	; Check for ESCAPE sequence first.
-	LXI	H,BUFCNT
-	MOV	A,C		; Was last char
-	CPI	1BH		; an ESCAPE?
-	JNZ	ETXOUT		; No
-	MOV	A,M		; Get ETX count
-	CPI	4		; If over 3 left
-	JNC	ETXOUT		; process normally.
-	MVI	M,3		; Send 3 char before ETX.
-ETXOUT:
-	; Count down until BUFLEN characters sent,
-	; then send ETX and wait for printers ACK.
-	DCR	M		; Count down but
-	RNZ			; do nothing until 0
-	MVI	M,BUFLEN	; Then reset count
-	MVI	C,ETX		; and send ETX 
-	CALL	PTROUT		; to printer.
-BUSY:
-	XRA	A		; Mark busy
-	STA	LPTFLG		; at software flag
-	RET			; and ret Z set.
-
-LPTINIT:
-	; Initialize printer driver.
-	MVI	A,0FFH		; Mark printer ready
-	STA	LPTFLG		; at software flag.
-	MVI	A,BUFLEN	; Initialize
-	STA	BUFCNT		; buffer count.
-	RET
-
-	; Handshaking variables
-BUFCNT:	DB	0		; ETX/ACK buffer count.
-LPTFLG:	DB	0		; LPT status flag.
-				; Ready=0FFH, Busy=0
+VPTR:	DW	VDMBAS		; Cursor address
 
 WINITR:
 	; Any warm boot initialization goes here.
@@ -379,11 +361,13 @@ WINITR:
 	RET
 
 CINITR:
-	; Hardware initialization on cold boot goes
-	; here if needed.  Make sure it ends with a RET.
+	; Hardware initialization on cold boot.
 	LDA	USRIOB		; Load initial IOBYT
 	STA	IOBYT		; and store.
-	CALL	LPTINIT		; Init printer driver.
+	XRA	A		; VDM-1: scroll offset 0
+	OUT	VDMPRT
+	MVI	C,CLS		; Clear screen, home cursor
+	CALL	VIDEO
 	DB	0,0,0		; Patch room
 
 	; Initialization string for terminal #8
@@ -407,4 +391,4 @@ STRLEN	EQU	$-STRING	; "L"
 
 USRLEN	EQU	$-USER		; Length of USER AREA
 
-
+	END
