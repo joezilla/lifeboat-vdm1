@@ -17,7 +17,29 @@
 ; PTR driver. HSTYPE and NULLOC stay in the data area
 ; but are ignored.
 
+; With JXROM set TRUE, the VDM-1 driver is not assembled
+; here: the console calls the one in a JX monitor ROM
+; instead (see JX ROM below), which frees about 240 bytes.
+
 ; Source assembles with CP/M ASM.COM and with z80asm -8.
+
+TRUE	EQU	0FFFFH
+FALSE	EQU	0
+
+; JX ROM. TRUE: use the VDM-1 driver of a JX monitor ROM
+; (config.mk.rom) through its jump table: JXVOUT prints
+; the char in C on the VDM-1 only, JXVINI resets the
+; VDM-1, clears it and homes the cursor. Both preserve
+; BC, DE, HL. The ROM keeps its cursor in RAM at D000H,
+; which must exist and which CP/M must leave alone (true
+; for MSIZE up to 52). If the ROM is missing at cold boot
+; (no JMP at both entries), console output is serial only.
+; FALSE: use the driver below; no ROM needed.
+JXROM	EQU	FALSE
+NOJX	EQU	TRUE-JXROM	; NOT JXROM, for IF
+JXBASE	EQU	0E000H		; JX ROM (BIOS_BASE)
+JXVOUT	EQU	JXBASE+15	; Video out, char in C
+JXVINI	EQU	JXBASE+18	; Video init
 
 ; Change MSIZE to the desired CP/M memory size in K.
 MSIZE	EQU	48		; This system
@@ -240,6 +262,18 @@ PTRIN:
 ; A row past the bottom goes to the last row; a column
 ; past the right edge leaves the cursor at column 0.
 
+	IF	JXROM
+VIDOUT:
+	CALL	TTYOUT		; Serial first
+	LDA	VIDON		; JX ROM found at cold boot?
+	ORA	A
+	RZ			; No: serial only
+	JMP	JXVOUT		; Yes: the ROM's VDM-1 driver
+
+VIDON:	DB	0		; Nonzero = JX ROM present
+	ENDIF
+
+	IF	NOJX
 VIDOUT:
 	CALL	TTYOUT		; Serial first
 VIDEO:
@@ -416,6 +450,7 @@ VFILL:
 
 VPTR:	DW	VDMBAS		; Cursor address
 VESC:	DB	0		; Escape state (0 = none)
+	ENDIF
 
 WINITR:
 	; Any warm boot initialization goes here.
@@ -425,10 +460,24 @@ CINITR:
 	; Hardware initialization on cold boot.
 	LDA	USRIOB		; Load initial IOBYT
 	STA	IOBYT		; and store.
+	IF	JXROM
+	XRA	A		; Assume no JX ROM
+	STA	VIDON
+	LDA	JXVOUT		; Both entries must be a JMP
+	CPI	0C3H
+	JNZ	STRING
+	LDA	JXVINI
+	CPI	0C3H
+	JNZ	STRING
+	STA	VIDON		; Found: use it
+	CALL	JXVINI		; Reset, clear, home
+	ENDIF
+	IF	NOJX
 	XRA	A		; VDM-1: scroll offset 0
 	OUT	VDMPRT
 	MVI	C,CLS		; Clear screen, home cursor
 	CALL	VIDEO
+	ENDIF
 
 	; Initialization string for terminal #8
 	; of length "L" usually begins at "S" below.

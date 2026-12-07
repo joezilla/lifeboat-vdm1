@@ -28,6 +28,32 @@ The VDM-1 handles:
   a 64x16 screen will work. VT100/ANSI (`ESC [`) is not supported, and 80x24 programs
   are clipped.
 
+## Using a JX monitor ROM instead (`JXROM`)
+
+If the machine has a JX monitor ROM at `E000H` (JX's `config.mk.rom`, e.g. on an
+88-2SIOJP board), set `JXROM EQU TRUE` in `user.asm`. The VDM-1 driver is then
+left out, and the console calls the one in the ROM through its jump table:
+
+| Address | Entry | Use |
+|---|---|---|
+| `E00FH` | video out | char in C, to the VDM-1 only |
+| `E012H` | video init | reset the VDM-1, clear, home (called at cold boot) |
+
+Both preserve BC, DE and HL, like the built-in driver, and support the same VT52
+escapes, `^Z` and cursor. The USER AREA drops from 01FEH to 0112H, leaving 236
+bytes free.
+
+Requirements:
+- **RAM at `D000H`.** The ROM keeps its cursor and escape state in its data
+  segment at `D000H`, which CP/M must leave alone. That holds for `MSIZE` up to 52.
+- **The ROM's port settings must fit the hardware.** The ROM's `VIDEO_CTRL`, not
+  `VDMPRT`, now sets the VDM-1 control port.
+
+At cold boot `CINITR` checks for a `JMP` opcode at both entries. If either is
+missing (no ROM), console output stays serial-only rather than jumping into
+empty memory. With `JXROM EQU FALSE` (the default) the build is the same as
+before, and no ROM is needed.
+
 To make room, the original ETX/ACK and XON/XOFF printer handshake and the printer
 nulls after CR were removed. `LPT:` now goes straight to the PTR driver. `PUNCH` goes to serial only. The jump table and the 8-byte data area
 (`LENUA`/`USRIOB`/`HSTYPE`/`NULLOC`) are unchanged (`HSTYPE` and `NULLOC` are ignored), so CONFIG and SAVEUSER still work.
@@ -40,7 +66,7 @@ nulls after CR were removed. `LPT:` now goes straight to the PTR driver. `PUNCH`
 |-------------|-----------------------------------------------------|
 | B700H       | BIOS                                                |
 | BBFFH       | MODE byte                                           |
-| BC00H-BDFFH | USER AREA (this code, 01FEH bytes)                  |
+| BC00H-BDFFH | USER AREA (this code, 01FEH bytes; 0112H with JXROM) |
 | BE00H-BFFFH | BIOS buffers and directory data (not loaded code)   |
 | CC00H-CFFFH | VDM-1 framebuffer                                   |
 
