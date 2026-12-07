@@ -24,9 +24,10 @@ The VDM-1 handles:
   | `ESC K` | erase to end of line |
 
   Other `ESC x` pairs are swallowed. Writing the bottom-right cell wraps and scrolls,
-  as on a teletype. Software written for VT52, H19/Z19 or ADM-style cursor addressing on
-  a 64x16 screen will work. VT100/ANSI (`ESC [`) is not supported, and 80x24 programs
-  are clipped.
+  as on a teletype. Software written for VT52 or H19/Z19 cursor addressing on a 64x16
+  screen will work. The ADM-3A codes (`ESC =`, `^K`, `^L`, `^^`) are not handled: the
+  USER AREA has 2 bytes to spare and they need about 32. Use `JXROM` (below) to get
+  them. VT100/ANSI (`ESC [`) is not supported, and 80x24 programs are clipped.
 
 ## Using a JX monitor ROM instead (`JXROM`)
 
@@ -40,7 +41,9 @@ left out, and the console calls the one in the ROM through its jump table:
 | `E012H` | video init | reset the VDM-1, clear, home (called at cold boot) |
 
 Both preserve BC, DE and HL, like the built-in driver, and support the same VT52
-escapes, `^Z` and cursor. The USER AREA drops from 01FEH to 0112H, leaving 236
+escapes, `^Z` and cursor. The ROM's driver also handles the Lear Siegler ADM-3A codes
+(`ESC =` row+32 col+32, `^K` up, `^L` right, `^^` home), so programs installed for an
+ADM-3A or Kaypro terminal work too. The USER AREA drops from 01FEH to 0112H, leaving 236
 bytes free.
 
 Requirements:
