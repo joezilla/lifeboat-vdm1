@@ -60,6 +60,14 @@ source, so the Makefile moves it into `build/`.
   Handled: `ESC Y r c`, `ESC H`, `ESC E`, `ESC J`, `ESC K`.
 - Cursor = bit 7 of the cell at `VPTR` (inverse video). It is cleared on entry and set again
   in `VDONE`.
+- `JXROM` (`TRUE`/`FALSE`, plus `NOJX` = its complement, since ASM.COM has no `ELSE`)
+  selects between this driver and the one in a JX monitor ROM at `E000H`
+  (`JXVOUT` = `E00FH`, `JXVINI` = `E012H`; the ROM's jump table is a fixed ABI). With
+  `JXROM`, `VIDOUT` = `CALL TTYOUT`, then `JMP JXVOUT` if `VIDON` is set. `CINITR`
+  sets `VIDON` only when both entries hold a `JMP` (C3H) and then calls `JXVINI`.
+  The ROM's driver state lives at `CB00H` (JX `config.mk.rom` `DATA_BASE`), just
+  below the framebuffer, so `MSIZE` must be ≤ 50.
+  `JXROM EQU FALSE` must keep producing a byte-identical image to the plain build.
 - `CINITR` (cold boot only) writes `OUT VDMPRT,0` and clears the screen, then falls through to the
   stock 6850 init (`STRING`). WINIT leaves the screen alone.
 - Equates to change for other hardware: `VDMPG` (framebuffer page), `VDMPRT` (VDM-1 display
