@@ -13,11 +13,24 @@ The VDM-1 handles:
 - software scrolling
 - `^Z` (1AH), which clears the screen and homes the cursor
 - a block cursor (bit 7 = inverse video)
+- VT52/H19 escape sequences:
 
-To make room, the original ETX/ACK and XON/XOFF printer handshake was removed.
-`LPT:` now goes straight to the PTR driver, which still sends the configured nulls
-after CR. `PUNCH` goes to serial only. The jump table and the 8-byte data area
-(`LENUA`/`USRIOB`/`HSTYPE`/`NULLOC`) are unchanged, so CONFIG and SAVEUSER still work.
+  | Sequence | Action |
+  |---|---|
+  | `ESC Y` row+32 col+32 | move the cursor (rows past 15 go to row 15; a column past 63 leaves the cursor at column 0) |
+  | `ESC H` | home |
+  | `ESC E` | clear the screen and home |
+  | `ESC J` | erase to end of screen |
+  | `ESC K` | erase to end of line |
+
+  Other `ESC x` pairs are swallowed. Writing the bottom-right cell wraps and scrolls,
+  as on a teletype. Software written for VT52, H19/Z19 or ADM-style cursor addressing on
+  a 64x16 screen will work. VT100/ANSI (`ESC [`) is not supported, and 80x24 programs
+  are clipped.
+
+To make room, the original ETX/ACK and XON/XOFF printer handshake and the printer
+nulls after CR were removed. `LPT:` now goes straight to the PTR driver. `PUNCH` goes to serial only. The jump table and the 8-byte data area
+(`LENUA`/`USRIOB`/`HSTYPE`/`NULLOC`) are unchanged (`HSTYPE` and `NULLOC` are ignored), so CONFIG and SAVEUSER still work.
 
 `orig/USER.ASM` is the untouched file from `LIFEBOAT-CPM22-48K-ORIG.DSK`.
 
@@ -27,14 +40,14 @@ after CR. `PUNCH` goes to serial only. The jump table and the 8-byte data area
 |-------------|-----------------------------------------------------|
 | B700H       | BIOS                                                |
 | BBFFH       | MODE byte                                           |
-| BC00H-BDFFH | USER AREA (this code, 01B0H bytes)                  |
+| BC00H-BDFFH | USER AREA (this code, 01FEH bytes)                  |
 | BE00H-BFFFH | BIOS buffers and directory data (not loaded code)   |
 | CC00H-CFFFH | VDM-1 framebuffer                                   |
 
 ## Build
 
     make          # -> build/user.hex; fails if the code passes 512 bytes
-    make cpm      # CR/LF + ^Z copies (USER.ASM, USER.HEX) for a CP/M disk
+    make cpm      # CR/LF + ^Z copies in build/cpm/ (USER.ASM, USER.HEX) for a CP/M disk
 
 The assembler is z80asm from z80pack (`../z80pack/z80asm/z80asm`). The source also
 assembles with CP/M `ASM.COM`.

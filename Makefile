@@ -13,9 +13,12 @@ $(BUILD)/user.hex: user.asm
 	 if [ $$((16#$$len)) -gt 512 ]; then echo "ERROR: USER AREA overflows 512 bytes"; rm -f $@; exit 1; fi
 
 # CP/M-format copies (CR/LF, ^Z padded) for writing onto a CP/M disk.
+# They go in their own directory: on a case-insensitive file system
+# build/USER.HEX would be the same file as build/user.hex.
 cpm: $(BUILD)/user.hex
-	awk '{printf "%s\r\n", $$0}' user.asm > $(BUILD)/USER.ASM && printf '\032' >> $(BUILD)/USER.ASM
-	awk '{printf "%s\r\n", $$0}' $(BUILD)/user.hex > $(BUILD)/USER.HEX && printf '\032' >> $(BUILD)/USER.HEX
+	@mkdir -p $(BUILD)/cpm
+	awk '{printf "%s\r\n", $$0}' user.asm > $(BUILD)/cpm/USER.ASM && printf '\032' >> $(BUILD)/cpm/USER.ASM
+	awk '{printf "%s\r\n", $$0}' $(BUILD)/user.hex > $(BUILD)/cpm/USER.HEX && printf '\032' >> $(BUILD)/cpm/USER.HEX
 
 clean:
 	rm -rf $(BUILD)

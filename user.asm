@@ -8,12 +8,14 @@
 
 ; VDM-1 features: printable chars, CR, LF, BS, TAB (8),
 ; software scroll, ^Z (1AH) clears screen, block cursor
-; (bit 7 = inverse video on the cursor cell).
+; (bit 7 = inverse video on the cursor cell), and the
+; VT52/H19 escapes ESC Y r c, ESC H, ESC E, ESC J, ESC K.
 
 ; To make room in the 512-byte USER AREA, the ETX/ACK and
-; XON/XOFF printer handshaking of the original was removed.
-; LPT: now goes straight to the PTR driver (with nulls).
-; The HSTYPE byte is kept in the data area but ignored.
+; XON/XOFF printer handshaking and the printer nulls of
+; the original were removed. LPT: goes straight to the
+; PTR driver. HSTYPE and NULLOC stay in the data area
+; but are ignored.
 
 ; Source assembles with CP/M ASM.COM and with z80asm -8.
 
@@ -32,6 +34,7 @@ LF	EQU	0AH		; Line feed.
 BS	EQU	08H		; Back space.
 TAB	EQU	09H		; Horizontal tab.
 CLS	EQU	1AH		; ^Z clears the VDM screen.
+ESC	EQU	1BH		; Escape.
 
 ; VDM-1 equates. VDMPG is the high byte of the 1K
 ; framebuffer (CCH = CC00H). VDMPRT is the VDM-1 display
@@ -42,6 +45,7 @@ VDMBAS	EQU	VDMPG*256	; Framebuffer start
 VDMEPG	EQU	VDMPG+4		; Page just past framebuffer
 VDMPRT	EQU	0C8H		; Display control port
 VCOLS	EQU	64		; Characters per line
+VROWS	EQU	16		; Lines per screen
 
 ; Hardware equates for Altair 88-2SIO using
 ; active HIGH hardware as used in CONFIG.COM Terminal #0.
@@ -92,7 +96,7 @@ LISTST	JMP	ULISTST		; Printer status
 LENUA:	DW	USRLEN		; Length of USER AREA
 USRIOB:	DB	DEFIOB		; "I" Initial IOBYT
 HSTYPE:	DB	HAND		; "H" Handshaking type
-NULLOC:	DB	NULLS		; "J" Printer nulls
+NULLOC:	DB	NULLS		; "J" Printer nulls (ignored)
 	DB	0,0,0		; Reserved
 
 ; These routines use IOBYT to select CP/M CONSOLE and LIST.
@@ -128,7 +132,7 @@ ULIST:
 	CALL	DEVSEL
 	DW	TTYOUT		; TTY: serial only
 	DW	PTROUT		; CRT:
-	DW	NULLOUT		; LPT: PTR with nulls
+	DW	PTROUT		; LPT: PTR (no nulls)
 	DW	TTYOUT		; UL1:
 
 ULISTST:
@@ -158,7 +162,6 @@ DEVSEL:
 ; Console Physical Drivers
 
 TTYIST:
-	XRA	A
 	IN	TISPT		; "1" Read status port
 	CMA
 	ANI	TDAMSK		; "2"
@@ -170,13 +173,11 @@ TTYIST:
 TTYIN:
 	CALL	TTYIST
 	JZ	TTYIN
-	XRA	A
 	IN	TDIPT		; "4" Read data port
 	ANI	7FH		; Strip parity
 	RET
 
 TTYOST:
-	XRA	A
 	IN	TOSPT		; "5" Read status port
 	CMA
 	ANI	TBEMSK		; "6"
@@ -196,7 +197,6 @@ TTYOUT:
 ; Printer Physical Drivers
 
 PTROST:
-	XRA	A
 	IN	POSPT		; "9" Read status port
 	CMA
 	ANI	PBEMSK		; "A"
@@ -213,7 +213,6 @@ PTROUT:
 	RET
 
 PTRIST:
-	XRA	A
 	IN	PISPT		; "D" Read status port
 	CMA
 	ANI	PDAMSK		; "E"
@@ -225,26 +224,8 @@ PTRIST:
 PTRIN:
 	CALL	PTRIST
 	JZ	PTRIN
-	XRA	A
 	IN	PDIPT		; "G" Read data port
 	ANI	7FH		; Strip parity
-	RET
-
-NULLOUT:
-	; Printer output with nulls after CR.
-	CALL	PTROUT		; Print the char.
-	CPI	CR		; Was it a CR?
-	RNZ
-	LDA	NULLOC		; Number of nulls
-	MOV	B,A
-	ORA	A
-	RZ			; None
-	MVI	C,0
-NLOOP:
-	CALL	PTROUT		; Print a null,
-	DCR	B
-	JNZ	NLOOP
-	MVI	C,CR		; Restore CR to C.
 	RET
 
 ; VDM-1 Console Driver
@@ -253,6 +234,11 @@ NLOOP:
 ; Both preserve BC, DE, HL; A is destroyed.
 ; The cursor is kept as a framebuffer pointer (VPTR):
 ; column = low 6 bits, row start = pointer AND FFC0H.
+; VT52/H19 escapes: ESC Y row+32 col+32 (cursor to),
+; ESC H (home), ESC E (clear), ESC J (erase to end of
+; screen), ESC K (erase to end of line). Others ignored.
+; A row past the bottom goes to the last row; a column
+; past the right edge leaves the cursor at column 0.
 
 VIDOUT:
 	CALL	TTYOUT		; Serial first
@@ -266,6 +252,17 @@ VIDEO:
 	MOV	M,A
 	MOV	A,C
 	ANI	7FH		; Strip parity
+	MOV	C,A
+	LXI	D,VESC		; Get escape state
+	LDAX	D		; and reset it to 0
+	MOV	B,A
+	XRA	A
+	STAX	D
+	ORA	B
+	JNZ	VESCS		; Inside an escape sequence
+	MOV	A,C
+	CPI	ESC
+	JZ	VSETS		; Start of escape sequence
 	CPI	CR
 	JZ	VCR
 	CPI	LF
@@ -305,6 +302,68 @@ VBS:
 	DCX	H
 	JMP	VDONE
 
+VESCS:
+	; A = state: ESC (got ESC), 'Y' (row next),
+	; 'Z' (column next). C = char.
+	CPI	'Y'
+	JZ	VROW
+	JNC	VCOL
+	MOV	A,C		; Char after ESC
+	CPI	'Y'
+	JZ	VSETS		; Cursor address follows
+	CPI	'H'
+	JZ	VHOME
+	CPI	'E'
+	JZ	VCLS
+	CPI	'J'
+	JZ	VEOS
+	CPI	'K'
+	JNZ	VDONE		; Ignore the rest
+	PUSH	H		; Erase to end of line
+VEOL:
+	MVI	M,' '
+	INX	H
+	MOV	A,L
+	ANI	VCOLS-1
+	JNZ	VEOL
+	POP	H
+	JMP	VDONE
+
+VROW:
+	MOV	A,C		; Row + 32
+	SUI	' '
+	CPI	VROWS
+	JC	VROW1
+	MVI	A,VROWS-1	; Off screen: last row
+VROW1:
+	; HL = (VDMBAS/64 + row) * 64 = start of row.
+	ADI	VDMPG*4-(VDMPG/64)*256
+	MOV	L,A
+	MVI	H,VDMPG/64
+	DAD	H
+	DAD	H
+	DAD	H
+	DAD	H
+	DAD	H
+	DAD	H
+	MVI	A,'Z'		; Column comes next
+VSETS:
+	STA	VESC		; Set escape state
+	JMP	VDONE
+
+VCOL:
+	MOV	A,C		; Column + 32
+	SUI	' '
+	CPI	VCOLS
+	JNC	VDONE		; Off screen: stay at column 0
+	ORA	L
+	MOV	L,A
+	JMP	VDONE
+
+VHOME:
+	LXI	H,VDMBAS
+	JMP	VDONE
+
 VLF:
 	LXI	D,VCOLS		; Down one line
 	DAD	D
@@ -331,9 +390,11 @@ VSCL:
 	JMP	VDONE
 
 VCLS:
-	LXI	H,VDMBAS	; Blank whole screen
+	LXI	H,VDMBAS	; Home, then erase all
+VEOS:
+	PUSH	H		; Erase to end of screen
 	CALL	VFILL
-	LXI	H,VDMBAS	; Home cursor
+	POP	H
 VDONE:
 	MOV	A,M		; Show cursor
 	ORI	80H
@@ -354,10 +415,10 @@ VFILL:
 	RET
 
 VPTR:	DW	VDMBAS		; Cursor address
+VESC:	DB	0		; Escape state (0 = none)
 
 WINITR:
 	; Any warm boot initialization goes here.
-	DB	0,0,0		; Patch room
 	RET
 
 CINITR:
@@ -368,7 +429,6 @@ CINITR:
 	OUT	VDMPRT
 	MVI	C,CLS		; Clear screen, home cursor
 	CALL	VIDEO
-	DB	0,0,0		; Patch room
 
 	; Initialization string for terminal #8
 	; of length "L" usually begins at "S" below.

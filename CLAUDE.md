@@ -16,7 +16,7 @@ assembles to `build/user.hex` at `ORG BC00H`.
 
 ```bash
 make          # -> build/user.hex and build/user.lis; fails if USRLEN > 0200H
-make cpm      # CR/LF + ^Z copies (build/USER.ASM, build/USER.HEX) for a CP/M disk
+make cpm      # CR/LF + ^Z copies (build/cpm/USER.ASM, USER.HEX) for a CP/M disk
 make clean
 ```
 
@@ -28,7 +28,7 @@ source, so the Makefile moves it into `build/`.
 
 - **512 bytes, no more.** The USER AREA is `BIOS+500H` = BC00H-BDFFH. BE00H and up are BIOS
   buffers and directory data. `make` prints `USRLEN` and fails when it passes 0200H. The
-  current driver uses 01B0H.
+  current driver uses 01FEH, which leaves 2 bytes. Anything new must pay for itself.
 - **The jump table and data area are a fixed ABI.** USER+0 holds CINIT, WINIT, CONST, CONIN,
   CONOUT, LIST, PUNCH, READER and LISTST, followed by the 8-byte data area (LENUA, USRIOB,
   HSTYPE, NULLOC, 3 reserved). The BIOS, CONFIG.COM and SAVEUSER all depend on these offsets.
@@ -54,6 +54,10 @@ source, so the Makefile moves it into `build/`.
 
   Scrolling is done in software (copy 960 bytes, then blank the last row). The hardware
   scroll offset is always 0.
+- Escape state is one byte, `VESC`, which `VIDEO` reads and clears on every call:
+  0 = normal, 1BH = ESC seen, `'Y'` = row next, `'Z'` = column next. The row byte
+  points `VPTR` at column 0 of that row, so the column byte only has to OR in the column.
+  Handled: `ESC Y r c`, `ESC H`, `ESC E`, `ESC J`, `ESC K`.
 - Cursor = bit 7 of the cell at `VPTR` (inverse video). It is cleared on entry and set again
   in `VDONE`.
 - `CINITR` (cold boot only) writes `OUT VDMPRT,0` and clears the screen, then falls through to the
