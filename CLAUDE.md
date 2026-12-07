@@ -65,7 +65,8 @@ source, so the Makefile moves it into `build/`.
   (`JXVOUT` = `E00FH`, `JXVINI` = `E012H`; the ROM's jump table is a fixed ABI). With
   `JXROM`, `VIDOUT` = `CALL TTYOUT`, then `JMP JXVOUT` if `VIDON` is set. `CINITR`
   sets `VIDON` only when both entries hold a `JMP` (C3H) and then calls `JXVINI`.
-  The ROM's driver state lives at `D000H`, so CP/M must stay below it.
+  The ROM's driver state lives at `D000H`, above the framebuffer, so any `MSIZE`
+  that clears `CC00H` (≤ 51) clears it too.
   `JXROM EQU FALSE` must keep producing a byte-identical image to the plain build.
 - `CINITR` (cold boot only) writes `OUT VDMPRT,0` and clears the screen, then falls through to the
   stock 6850 init (`STRING`). WINIT leaves the screen alone.

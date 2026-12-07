@@ -45,7 +45,8 @@ bytes free.
 
 Requirements:
 - **RAM at `D000H`.** The ROM keeps its cursor and escape state in its data
-  segment at `D000H`, which CP/M must leave alone. That holds for `MSIZE` up to 52.
+  segment at `D000H`, which CP/M must leave alone. Any `MSIZE` that fits
+  below the VDM-1 framebuffer at `CC00H` (`MSIZE` ≤ 51) is also clear of `D000H`.
 - **The ROM's port settings must fit the hardware.** The ROM's `VIDEO_CTRL`, not
   `VDMPRT`, now sets the VDM-1 control port.
 

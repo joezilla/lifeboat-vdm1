@@ -31,8 +31,9 @@ FALSE	EQU	0
 ; the char in C on the VDM-1 only, JXVINI resets the
 ; VDM-1, clears it and homes the cursor. Both preserve
 ; BC, DE, HL. The ROM keeps its cursor in RAM at D000H,
-; which must exist and which CP/M must leave alone (true
-; for MSIZE up to 52). If the ROM is missing at cold boot
+; which must exist and which CP/M must leave alone (any
+; MSIZE clear of the VDM at CC00H, i.e. MSIZE <= 51, is
+; clear of D000H too). If the ROM is missing at cold boot
 ; (no JMP at both entries), console output is serial only.
 ; FALSE: use the driver below; no ROM needed.
 JXROM	EQU	FALSE
